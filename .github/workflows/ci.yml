@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.16-alpine
+        env:
+          POSTGRES_USER: wagering_owner
+          POSTGRES_PASSWORD: wagering_owner
+          POSTGRES_DB: wagering
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U wagering_owner" --health-interval 2s --health-retries 30
+      sqs:
+        image: ministackorg/ministack:1.5.46
+        ports: ["4566:4566"]
+    env:
+      TEST_POSTGRES_URL: postgres://wagering_owner:wagering_owner@localhost:5432/postgres
+      TEST_SQS_ENDPOINT: http://localhost:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Create the application role
+        run: |
+          PGPASSWORD=wagering_owner psql -h localhost -U wagering_owner -d wagering -f infra/postgres/01-roles.sql
+      - name: Check the SQS emulator behaviours we rely on
+        run: SQS_ENDPOINT=http://localhost:4566 bun scripts/check-emulator.ts
+      - run: bun run typecheck
+      - run: bun run lint
+      - run: bun run test
+      - run: bun run test:integration
+      - name: Concurrency suite (run 3 times to catch flakiness)
+        run: for i in 1 2 3; do bun run test:concurrency || exit 1; done

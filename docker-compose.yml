@@ -1,0 +1,72 @@
+# Local orchestration: PostgreSQL + MiniStack (SQS) + the application.
+#
+#   docker compose up -d postgres sqs sqs-init      # dependencies only (run the app with `bun run dev`)
+#   docker compose up -d --build                    # everything, with 3 application replicas
+#
+name: wagering-processor
+
+x-app-env: &app-env
+  NODE_ENV: production
+  LOG_LEVEL: info
+  DATABASE_URL: postgres://wagering_app:wagering_app@postgres:5432/wagering
+  MIGRATION_DATABASE_URL: postgres://wagering_owner:wagering_owner@postgres:5432/wagering
+  DATABASE_POOL_MAX: "10"
+  SQS_ENDPOINT: http://sqs:4566
+  AWS_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_USER: wagering_owner
+      POSTGRES_PASSWORD: wagering_owner
+      POSTGRES_DB: wagering
+    ports: ["5432:5432"]
+    volumes:
+      - ./infra/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "wagering_owner", "-d", "wagering"]
+      interval: 2s
+      retries: 30
+
+  sqs:
+    image: ministackorg/ministack:1.5.46
+    ports: ["4566:4566"]
+
+  sqs-init:
+    image: amazon/aws-cli:2.43.2
+    depends_on: [sqs]
+    environment:
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_DEFAULT_REGION: us-east-1
+      SQS_ENDPOINT: http://sqs:4566
+    entrypoint: ["sh", "/init/create-queues.sh"]
+    volumes:
+      - ./infra/sqs:/init:ro
+
+  migrate:
+    build: .
+    environment: *app-env
+    command: ["bun", "src/shared/infrastructure/persistence/migrate.ts", "up"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  app:
+    build: .
+    environment: *app-env
+    ports: ["3000-3002:3000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      sqs-init: { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+    deploy:
+      replicas: 3
+    # Longer than SHUTDOWN_GRACE_MS (20s) so in-flight messages can finish on SIGTERM.
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://localhost:3000/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      retries: 10
