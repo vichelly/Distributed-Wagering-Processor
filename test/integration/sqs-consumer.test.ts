@@ -106,12 +106,15 @@ describe('SQS consumer', () => {
     const data = wagerPayload({ walletId: wallet.id, playerId, kind: 'BET', amount: '5.00' });
     // Hold the wallet lock longer than lock_timeout so the first attempts fail with 55P03.
     const release = Promise.withResolvers<void>();
+    const locked = Promise.withResolvers<void>();
     const holder = env.asOwner(async (client) => {
       await client.query('BEGIN');
       await client.query('SELECT 1 FROM wallets WHERE id = $1 FOR UPDATE', [wallet.id]);
+      locked.resolve();
       await release.promise;
       await client.query('ROLLBACK');
     });
+    await locked.promise; // the message must only be sent once the lock is really held
     await sendToWagerQueue(env, wagerMessage({ data }), wallet.id);
     await waitFor(async () => {
       const metrics = await fetch(`${app.baseUrl}/metrics`).then((r) => r.text());
@@ -135,15 +138,18 @@ describe('SQS consumer', () => {
     try {
       const playerId = newPlayerId();
       const wallet = await openWallet(consumerApp.baseUrl, '100.00', 'BRL', playerId);
+      const locked = Promise.withResolvers<void>();
       const holder = local.asOwner(async (client) => {
         await client.query('BEGIN');
         await client.query('SELECT 1 FROM wallets WHERE id = $1 FOR UPDATE', [wallet.id]);
+        locked.resolve();
         await waitFor(async () => {
           const metrics = await fetch(`${consumerApp.baseUrl}/metrics`).then((r) => r.text());
           return /sqs_dlq_messages_total\{reason="retries_exhausted"\} [1-9]/.test(metrics);
         }, 30_000);
         await client.query('ROLLBACK');
       });
+      await locked.promise;
       await sendToWagerQueue(local, wagerMessage({ data: wagerPayload({ walletId: wallet.id, playerId, kind: 'BET', amount: '1.00' }) }), wallet.id);
       await holder;
       const dead = await drainQueue(local, local.queues.dlq);
