@@ -96,9 +96,9 @@
 
 - [x] 11.1 `Dockerfile` (Bun) e `docker compose up --scale app=3` funcionando com migrations aplicadas; verificar com o script de demo contra as 3 réplicas
 - [x] 11.2 `Makefile` (`up`, `down`, `migrate`, `test`, `test-concurrency`, `demo`), `scripts/demo.sh` (ou `requests.http`) reproduzindo 100 → 2×80 + reconciliação, `scripts/send-message.ts` e `scripts/inspect-dlq.ts`; verificar executando cada um
-- [ ] 11.3 CI GitHub Actions com Postgres + emulador SQS como services rodando typecheck, lint, unidade, integração e concorrência; verificar pipeline verde e badge no README
+- [x] 11.3 CI GitHub Actions com Postgres + emulador SQS como services rodando typecheck, lint, unidade, integração e concorrência; verificar pipeline verde e badge no README
 - [x] 11.4 `README.md` (pré-requisitos com versões, setup, comandos, variáveis de ambiente, como rodar cada suíte, limitações conhecidas); verificar seguindo-o em um clone limpo
 - [x] 11.5 `ARCHITECTURE.md` com decisões e trade-offs (D1–D18: ORM, Money, locking, isolamento, schema/constraints, outbox, inbox, retry/TTL de pendências, failure codes, HTTP, payloadHash, interpretações de regras, autenticação com Keycloak não implementada, escolha do MiniStack e limitações observadas, pool de conexões, o que faria com mais tempo); verificar que cada decisão do `design.md` está coberta
 - [x] 11.6 (Diferencial) `bun run test:load` com gerador de carga em Bun (wallets frias + hot wallet + replays) e relatório de ambiente, throughput, p50/p95/p99, erros, `lock_conflicts_total` e outbox lag em `docs/load-test.md`
-- [ ] 11.7 Publicar no repositório Git criado pelo candidato (remote configurado por ele), com `openspec/` versionado e changes arquivadas; verificar com `git clone` limpo + `docker compose up -d` + `bun install` + `bun run migrate:up` funcionando
-- [ ] 11.8 Verificação final: `bun run verify` e `bun run test:concurrency` verdes em clone limpo; `openspec validate build-wagering-processor --strict` sem erros
+- [x] 11.7 Publicar no repositório Git criado pelo candidato (remote configurado por ele), com `openspec/` versionado e changes arquivadas; verificar com `git clone` limpo + `docker compose up -d` + `bun install` + `bun run migrate:up` funcionando
+- [x] 11.8 Verificação final: `bun run verify` e `bun run test:concurrency` verdes em clone limpo; `openspec validate build-wagering-processor --strict` sem erros
