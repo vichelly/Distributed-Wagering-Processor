@@ -1,5 +1,7 @@
 # Distributed Wagering Processor
 
+[![ci](https://github.com/vichelly/Distributed-Wagering-Processor/actions/workflows/ci.yml/badge.svg)](https://github.com/vichelly/Distributed-Wagering-Processor/actions/workflows/ci.yml)
+
 Financial service that processes wagering operations (BET, WIN, LOSS, REFUND, ROLLBACK) from multiple game
 providers, over HTTP and SQS, and stays correct with duplicated, out-of-order and concurrent deliveries
 across several instances. Jungle Gaming backend challenge.
