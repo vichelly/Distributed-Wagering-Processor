@@ -50,18 +50,38 @@ export class PgOutboxRepository implements OutboxRepository {
   }
 
   /**
-   * Locks a batch of due messages. SKIP LOCKED lets several publishers work in
-   * parallel on different batches; if a publisher dies, its transaction aborts,
-   * the locks vanish and another instance picks the batch up.
+   * Locks a batch of due messages, in per-aggregate order (`seq`). SKIP LOCKED
+   * lets several publishers work in parallel on different batches; if a
+   * publisher dies, its transaction aborts, the locks vanish and another
+   * instance picks the batch up.
+   *
+   * A message is only returned when every earlier unpublished message of the
+   * same aggregate is in this batch too. Otherwise an earlier one is held by
+   * another publisher or waiting for a retry, and publishing this one now would
+   * overtake it; it stays locked until COMMIT and is picked up on a later tick.
    */
   async claimDue(now: Date, limit: number): Promise<OutboxMessage[]> {
     const rows = await this.db.query<OutboxRow>(
-      `SELECT id, aggregate_id, event_type, payload, occurred_at, attempts, next_attempt_at, published_at
-         FROM outbox_messages
-        WHERE published_at IS NULL AND next_attempt_at <= $1
-        ORDER BY occurred_at, id
-        LIMIT $2
-        FOR UPDATE SKIP LOCKED`,
+      `WITH claimed AS MATERIALIZED (
+         SELECT id, aggregate_id, seq
+           FROM outbox_messages
+          WHERE published_at IS NULL AND next_attempt_at <= $1
+          ORDER BY seq
+          LIMIT $2
+          FOR UPDATE SKIP LOCKED
+       )
+       SELECT o.id, o.aggregate_id, o.event_type, o.payload, o.occurred_at, o.attempts, o.next_attempt_at, o.published_at
+         FROM claimed c
+         JOIN outbox_messages o ON o.id = c.id
+        WHERE NOT EXISTS (
+                SELECT 1
+                  FROM outbox_messages earlier
+                 WHERE earlier.aggregate_id = c.aggregate_id
+                   AND earlier.published_at IS NULL
+                   AND earlier.seq < c.seq
+                   AND earlier.id NOT IN (SELECT id FROM claimed)
+              )
+        ORDER BY o.seq`,
       [now, limit],
     );
     return rows.map(toOutboxMessage);

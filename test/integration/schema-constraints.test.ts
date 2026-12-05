@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { Client } from 'pg';
+import { migrations } from '../../migrations';
 import { Database } from '../../src/shared/infrastructure/persistence/database';
 import { TestEnvironment } from '../support/environment';
 
@@ -200,13 +201,13 @@ describe('migrations', () => {
     const migrator = await Database.connect({ url: env.ownerUrl, poolMax: 1, statementTimeoutMs: 0 });
     try {
       const reverted = await migrator.getMigrator().down({ to: 0 });
-      expect(reverted.length).toBe(5);
+      expect(reverted.length).toBe(migrations.length);
       const tables = await migrator.query<{ count: string }>(
         `SELECT COUNT(*)::text AS count FROM information_schema.tables WHERE table_schema = 'public' AND table_name <> 'mikro_orm_migrations'`,
       );
       expect(tables[0]?.count).toBe('0');
       const applied = await migrator.getMigrator().up();
-      expect(applied.length).toBe(5);
+      expect(applied.length).toBe(migrations.length);
     } finally {
       await migrator.close();
     }

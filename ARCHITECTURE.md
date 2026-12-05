@@ -191,11 +191,32 @@ Consumer (`wager-transactions.fifo`, `MessageGroupId = walletId`):
 
 **Transactional outbox**: events are inserted in the same transaction as the financial change (nothing is
 published before COMMIT — constraint 4). A publisher in every replica claims due rows with `FOR UPDATE
-SKIP LOCKED` (batch 50, `ORDER BY occurred_at`), sends them to `wallet-events.fifo` with `MessageGroupId =
+SKIP LOCKED` (batch 50, `ORDER BY seq`), sends them to `wallet-events.fifo` with `MessageGroupId =
 walletId` and `MessageDeduplicationId = eventId`, and marks them published in the same transaction;
 failures are rescheduled with exponential backoff + jitter. If a publisher dies holding a batch, its
 transaction aborts and another replica publishes it. Republication is possible (published, then died
 before COMMIT) — the `eventId` is stable, so consumers deduplicate.
+
+**Per-wallet event order with several publishers.** FIFO only keeps the order in which messages are
+*sent*, so the publishers must send a wallet's events in commit order:
+
+- `outbox_messages.seq` (identity) is assigned at insert, while the wallet row is locked, so for one
+  wallet `seq` order is commit order. `occurred_at` is not used for ordering: it comes from each
+  instance's clock and is read before the lock is acquired.
+- A claimed row is only published if no earlier unpublished row of the same wallet is outside the batch
+  (held by another publisher, or waiting for a retry). Otherwise it is left for a later tick —
+  head-of-line blocking per wallet, never across wallets.
+- Each `SendMessageBatch` call carries at most one event per wallet, and a wallet's remaining events are
+  not sent after one of its events fails, so a partial batch failure cannot reorder them.
+
+Found by an end-to-end run against the 3 replicas (28/30 wallets received events out of order before
+the fix); covered by `test/integration/outbox.test.ts` with three publishers and small batches.
+
+- *Trade-off:* a wallet's events go out one SQS call at a time, so a single wallet is capped at roughly
+  one event per round-trip (~200/s here). Across wallets the calls still carry 10 events. In the load
+  test (30% of requests on a few hot wallets) the outbox lags during the burst and drains ~8 s after it.
+  AWS documents that FIFO batches keep in-batch order, but not what happens to later same-group entries
+  when one entry fails, so we do not put several events of one wallet in the same call.
 
 - *Trade-off:* the publisher keeps its transaction open during the SQS call. Batches are small and the
   SDK has short timeouts; a lease column (`locked_until`) would avoid holding it.

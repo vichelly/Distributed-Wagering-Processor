@@ -52,6 +52,14 @@ Um publicador ativo em todas as instâncias MUST publicar os eventos pendentes e
 - **WHEN** a publicação falha porque o broker está fora
 - **THEN** o evento continua pendente, é reagendado e é publicado quando o broker volta
 
+#### Scenario: Ordem por carteira com publicadores concorrentes
+- **WHEN** três publicadores com lotes pequenos publicam eventos de muitas carteiras, de modo que os eventos de uma carteira caem em lotes de publicadores diferentes
+- **THEN** cada carteira recebe seus eventos em `wallet-events.fifo` exatamente na ordem em que foram confirmados no banco
+
+#### Scenario: Evento anterior aguardando retentativa
+- **WHEN** o evento mais antigo pendente de uma carteira está reagendado para o futuro
+- **THEN** os eventos seguintes dessa carteira não são publicados antes dele, e as demais carteiras continuam sendo publicadas normalmente
+
 ### Requirement: Duplicatas seguras
 Como a publicação é at-least-once, o `eventId` MUST ser estável entre republicações do mesmo evento, permitindo ao consumidor deduplicar.
 

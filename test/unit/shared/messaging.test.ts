@@ -5,6 +5,7 @@ import { OutboxMessage } from '../../../src/shared/domain/outbox-message';
 import { computePayloadHash, type WagerPayload } from '../../../src/modules/wagering/domain/payload-hash';
 import { WagerTransactionProcessed } from '../../../src/modules/wagering/domain/events';
 import { WalletBalanceChanged } from '../../../src/modules/wallet/domain/events';
+import { nextBatch } from '../../../src/shared/infrastructure/messaging/sqs-event-publisher';
 import { aTransaction, brl, sha256Hasher, T0, walletWith } from '../../support/builders';
 
 describe('canonicalJson', () => {
@@ -144,5 +145,36 @@ describe('WalletBalanceChanged', () => {
         walletVersion: 2,
       },
     });
+  });
+});
+
+describe('SqsEventPublisher batching keeps per-aggregate order', () => {
+  const message = (id: string, aggregateId: string) =>
+    OutboxMessage.rehydrate({ id, aggregateId, eventType: 'E', payload: {}, occurredAt: T0, attempts: 0, nextAttemptAt: T0, publishedAt: undefined });
+
+  test('one message per aggregate per call; later messages of an aggregate wait for the next call', () => {
+    const pending = [message('a1', 'A'), message('a2', 'A'), message('b1', 'B'), message('a3', 'A'), message('b2', 'B')];
+    const failed: string[] = [];
+    const first = nextBatch(pending, new Set(), failed);
+    expect(first.batch.map((m) => m.id)).toEqual(['a1', 'b1']);
+    const second = nextBatch(first.rest, new Set(), failed);
+    expect(second.batch.map((m) => m.id)).toEqual(['a2', 'b2']);
+    expect(nextBatch(second.rest, new Set(), failed).batch.map((m) => m.id)).toEqual(['a3']);
+    expect(failed).toEqual([]);
+  });
+
+  test('an aggregate deferred because the call is full keeps all its later messages deferred', () => {
+    const pending = Array.from({ length: 10 }, (_, i) => message(`x${i}`, `X${i}`));
+    pending.push(message('y1', 'Y'), message('z1', 'Z'), message('y2', 'Y'));
+    const { batch, rest } = nextBatch(pending, new Set(), []);
+    expect(batch).toHaveLength(10);
+    expect(rest.map((m) => m.id)).toEqual(['y1', 'z1', 'y2']);
+  });
+
+  test('after a failure the rest of that aggregate is not sent', () => {
+    const failed: string[] = [];
+    const { batch } = nextBatch([message('a2', 'A'), message('b2', 'B'), message('a3', 'A')], new Set(['A']), failed);
+    expect(batch.map((m) => m.id)).toEqual(['b2']);
+    expect(failed).toEqual(['a2', 'a3']);
   });
 });
