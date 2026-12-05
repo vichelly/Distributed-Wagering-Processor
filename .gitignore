@@ -38,5 +38,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 !.env.example
 test-results
 
-# claude code local settings
-.claude/settings.local.json
+# local AI tooling and personal notes
+.claude/
+Guia de Prepara*.md

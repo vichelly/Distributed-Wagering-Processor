@@ -1,0 +1,13 @@
+.git
+.github
+.claude
+node_modules
+coverage
+test-results
+test
+docs
+openspec
+*.md
+.env
+.env.*
+.DS_Store
